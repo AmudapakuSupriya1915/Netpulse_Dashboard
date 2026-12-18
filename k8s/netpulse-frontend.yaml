@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpulse-frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netpulse-frontend
+  template:
+    metadata:
+      labels:
+        app: netpulse-frontend
+    spec:
+      containers:
+        - name: web
+          image: netpulse-frontend:0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netpulse-frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: netpulse-frontend
+  ports:
+    - port: 80
+      targetPort: 80
+      protocol: TCP

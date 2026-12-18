@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: netpulse
+resources:
+  - namespace.yaml
+  - netpulse-api.yaml
+  - netpulse-frontend.yaml
+  - seed-users-job.yaml
+  - monitoring.yaml
+configMapGenerator:
+  - name: netpulse-prometheus-config
+    files:
+      - prometheus.yml=monitoring/prometheus.yml
+  - name: netpulse-grafana-datasource
+    files:
+      - prometheus.yml=monitoring/grafana-datasource.yml
+  - name: netpulse-grafana-dashboard-provider
+    files:
+      - dashboards.yml=monitoring/grafana-dashboards.yml
+  - name: netpulse-grafana-dashboard
+    files:
+      - netpulse-health.json=monitoring/netpulse-health.json
+generatorOptions:
+  disableNameSuffixHash: true

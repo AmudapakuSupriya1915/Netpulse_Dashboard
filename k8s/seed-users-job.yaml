@@ -1,0 +1,39 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: netpulse-seed-users
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: seed-users
+          image: netpulse-api:0.1
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "scripts.seed_users"]
+          env:
+            - name: DATABASE_URL
+              value: "sqlite:////data/netpulse.db"
+            - name: JWT_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: netpulse-secrets
+                  key: JWT_SECRET_KEY
+          volumeMounts:
+            - name: database
+              mountPath: /data
+            - name: demo-users
+              mountPath: /app/.env
+              subPath: .env
+              readOnly: true
+      volumes:
+        - name: database
+          persistentVolumeClaim:
+            claimName: netpulse-data
+        - name: demo-users
+          secret:
+            secretName: netpulse-demo-users
+            items:
+              - key: .env
+                path: .env

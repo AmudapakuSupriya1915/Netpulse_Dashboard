@@ -1,0 +1,218 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: netpulse-prometheus-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: netpulse-grafana-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpulse-prometheus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netpulse-prometheus
+  template:
+    metadata:
+      labels:
+        app: netpulse-prometheus
+      annotations:
+        prometheus.io/scrape: "false"
+    spec:
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.5.0
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --web.enable-lifecycle
+          ports:
+            - name: web
+              containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus/prometheus.yml
+              subPath: prometheus.yml
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: web
+          livenessProbe:
+            httpGet:
+              path: /-/healthy
+              port: web
+      volumes:
+        - name: config
+          configMap:
+            name: netpulse-prometheus-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: netpulse-prometheus-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netpulse-prometheus
+spec:
+  selector:
+    app: netpulse-prometheus
+  ports:
+    - name: web
+      port: 9090
+      targetPort: web
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpulse-grafana
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: netpulse-grafana
+  template:
+    metadata:
+      labels:
+        app: netpulse-grafana
+    spec:
+      containers:
+        - name: grafana
+          image: grafana/grafana:12.1.1
+          ports:
+            - name: web
+              containerPort: 3000
+          env:
+            - name: GF_SECURITY_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: netpulse-secrets
+                  key: GRAFANA_ADMIN_USER
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: netpulse-secrets
+                  key: GRAFANA_ADMIN_PASSWORD
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: "false"
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/grafana
+            - name: datasource
+              mountPath: /etc/grafana/provisioning/datasources/prometheus.yml
+              subPath: prometheus.yml
+              readOnly: true
+            - name: dashboard-provider
+              mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml
+              subPath: dashboards.yml
+              readOnly: true
+            - name: dashboard
+              mountPath: /var/lib/grafana/dashboards/netpulse-health.json
+              subPath: netpulse-health.json
+              readOnly: true
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: web
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: web
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: netpulse-grafana-data
+        - name: datasource
+          configMap:
+            name: netpulse-grafana-datasource
+        - name: dashboard-provider
+          configMap:
+            name: netpulse-grafana-dashboard-provider
+        - name: dashboard
+          configMap:
+            name: netpulse-grafana-dashboard
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netpulse-grafana
+spec:
+  type: ClusterIP
+  selector:
+    app: netpulse-grafana
+  ports:
+    - name: web
+      port: 3000
+      targetPort: web
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: netpulse-node-exporter
+spec:
+  selector:
+    matchLabels:
+      app: netpulse-node-exporter
+  template:
+    metadata:
+      labels:
+        app: netpulse-node-exporter
+    spec:
+      hostPID: true
+      containers:
+        - name: node-exporter
+          image: prom/node-exporter:v1.9.1
+          args:
+            - --path.rootfs=/host
+            - --path.procfs=/host/proc
+            - --path.sysfs=/host/sys
+            - --web.listen-address=0.0.0.0:9100
+          ports:
+            - name: metrics
+              containerPort: 9100
+              hostPort: 9100
+          volumeMounts:
+            - name: root
+              mountPath: /host
+              readOnly: true
+              mountPropagation: HostToContainer
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            runAsUser: 65534
+      volumes:
+        - name: root
+          hostPath:
+            path: /
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: netpulse-node-exporter
+spec:
+  clusterIP: None
+  selector:
+    app: netpulse-node-exporter
+  ports:
+    - name: metrics
+      port: 9100
+      targetPort: metrics
